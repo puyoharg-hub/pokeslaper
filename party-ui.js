@@ -62,6 +62,54 @@ function saveSavedPartiesToStorage() {
 
 let savedParties = loadSavedPartiesFromStorage();
 
+const SAVED_POKEMON_KEY = 'partyEditor.savedPokemon';
+
+function loadSavedPokemonFromStorage() {
+  try {
+    const raw = localStorage.getItem(SAVED_POKEMON_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(sp => sp && sp.entry && sp.entry.pokemonSlug);
+  } catch (e) {
+    console.error('保存済みポケモンの読み込みに失敗しました', e);
+    return [];
+  }
+}
+
+function saveSavedPokemonToStorage() {
+  try {
+    localStorage.setItem(SAVED_POKEMON_KEY, JSON.stringify(savedPokemon));
+  } catch (e) {
+    console.error('保存済みポケモンの書き込みに失敗しました', e);
+  }
+}
+
+let savedPokemon = loadSavedPokemonFromStorage();
+let loadTab = 'party';
+
+const LOAD_TAB_KEY = 'partyEditor.loadTab';
+
+function loadLoadTabFromStorage() {
+  try {
+    const v = localStorage.getItem(LOAD_TAB_KEY);
+    return v === 'pokemon' ? 'pokemon' : 'party';
+  } catch (e) {
+    return 'party';
+  }
+}
+
+function saveLoadTabToStorage(tab) {
+  try {
+    localStorage.setItem(LOAD_TAB_KEY, tab);
+  } catch (e) {
+    console.error('呼び出しタブの保存に失敗しました', e);
+  }
+}
+
+let savedPokemonFilter = null;
+let pokemonPickerMode = 'draft';
+
 let allPresets = loadAllPresetsFromStorage() || [
   [null, null, null, null, null, null],
   [null, null, null, null, null, null],
@@ -73,6 +121,7 @@ let party = allPresets[currentPreset];
 let editingSlot = null;
 let editingMoveIdx = null;
 let draft = null;
+let dragFromIndex = null;
 
 function emptyDraft() {
   return {
@@ -86,20 +135,75 @@ function emptyDraft() {
   };
 }
 
+function clearDropHighlights() {
+  document.querySelectorAll('.slot-drop-target, .side-btn-drop-target')
+    .forEach(el => el.classList.remove('slot-drop-target', 'side-btn-drop-target'));
+}
+
+function startSlotDrag(e, i) {
+  dragFromIndex = i;
+  e.dataTransfer.effectAllowed = 'copyMove';
+  e.dataTransfer.setData('text/plain', String(i));
+  e.currentTarget.classList.add('slot-dragging');
+}
+
+function endSlotDrag() {
+  dragFromIndex = null;
+  document.querySelectorAll('.slot-dragging').forEach(el => el.classList.remove('slot-dragging'));
+  clearDropHighlights();
+}
+
+function moveOrSwapSlot(from, to) {
+  if (from === null || from === to) return;
+  if (!party[from]) return;
+  const tmp = party[to];
+  party[to] = party[from];
+  party[from] = tmp;
+  renderGrid();
+  saveAllPresetsToStorage();
+}
+
+function attachDropTarget(el, i) {
+  el.addEventListener('dragover', (e) => {
+    if (dragFromIndex === null) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+  });
+  el.addEventListener('dragenter', (e) => {
+    if (dragFromIndex === null || dragFromIndex === i) return;
+    e.preventDefault();
+    clearDropHighlights();
+    el.classList.add('slot-drop-target');
+  });
+  el.addEventListener('dragleave', (e) => {
+    if (el.contains(e.relatedTarget)) return;
+    el.classList.remove('slot-drop-target');
+  });
+  el.addEventListener('drop', (e) => {
+    if (dragFromIndex === null) return;
+    e.preventDefault();
+    const from = dragFromIndex;
+    endSlotDrag();
+    moveOrSwapSlot(from, i);
+  });
+}
+
 function renderGrid() {
   const grid = document.getElementById('slotGrid');
   grid.innerHTML = '';
   party.forEach((entry, i) => {
+    let el;
     if (!entry) {
-      const el = document.createElement('div');
+      el = document.createElement('div');
       el.className = 'slot-empty';
       el.addEventListener('click', () => {
         openModal(i);
       });
-      grid.appendChild(el);
     } else {
-      grid.appendChild(renderFilledCard(entry, i));
+      el = renderFilledCard(entry, i);
     }
+    attachDropTarget(el, i);
+    grid.appendChild(el);
   });
 }
 
@@ -108,6 +212,10 @@ function renderFilledCard(entry, i) {
   el.className = 'slot-filled';
   const p = PARTY_POKEMON_BY_SLUG[entry.pokemonSlug];
   if (!p) return el; // データ不整合ガード
+
+  el.draggable = true;
+  el.addEventListener('dragstart', (e) => startSlotDrag(e, i));
+  el.addEventListener('dragend', endSlotDrag);
 
   const typePills = p.types.map(t =>
     `<span class="type-pill" style="background:${TYPE_COLORS[t] || '#555'}">${t}</span>`).join('');
@@ -125,18 +233,18 @@ function renderFilledCard(entry, i) {
 
   const item = entry.item ? findItemByName(entry.item) : null;
   const itemHtml = item
-    ? `<img src="${ITEM_SPRITE_URL(item.slug, item.category)}" alt="${item.name}" loading="lazy" onerror="handleItemSpriteError(this,'${item.slug}','${item.category}')"><span class="sf-item-name">${item.name}</span>`
+    ? `<img src="${ITEM_SPRITE_URL(item.slug, item.category)}" alt="${item.name}" loading="lazy" onerror="handleItemSpriteError(this,'${item.slug}','${item.category}')" draggable="false"><span class="sf-item-name">${item.name}</span>`
     : '－';
 
   const movesHtml = entry.moves.map(mName => {
     const move = mName ? findMoveByName(mName) : null;
-    const iconHtml = move ? `<img class="sf-move-type-icon" src="${TYPE_ICON_URL(move.type)}">` : '';
+    const iconHtml = move ? `<img class="sf-move-type-icon" src="${TYPE_ICON_URL(move.type)}" draggable="false">` : '';
     return `<div class="sf-move-cell ${mName ? '' : 'empty'}">${iconHtml}${mName || ''}</div>`;
   }).join('');
 
   el.innerHTML = `
   <button class="slot-remove" data-remove="${i}">&times;</button>
-  <div class="sf-sprite"><img src="${BULBA_SPRITE_URL(p.dex, p.slug)}" alt="${p.name}" referrerpolicy="no-referrer"></div>
+  <div class="sf-sprite"><img src="${BULBA_SPRITE_URL(p.dex, p.slug)}" alt="${p.name}" referrerpolicy="no-referrer" draggable="false"></div>
   <div class="sf-left">
     <div class="sf-info">
       <div class="sf-row">
@@ -501,7 +609,12 @@ function buildSearchMatcher(filterText) {
 function renderPokemonGrid(filterText) {
   const grid = document.getElementById('pokemonGrid');
   const matcher = buildSearchMatcher(filterText);
-  const list = matcher ? PARTY_POKEMON_DB.filter(p => matcher(p.name)) : PARTY_POKEMON_DB;
+  let source = PARTY_POKEMON_DB;
+  if (pokemonPickerMode === 'saved') {
+    const savedSlugs = new Set(savedPokemon.map(sp => sp.entry.pokemonSlug));
+    source = PARTY_POKEMON_DB.filter(p => savedSlugs.has(p.slug));
+  }
+  const list = matcher ? source.filter(p => matcher(p.name)) : source;
 
   if (list.length === 0) {
     grid.innerHTML = `<div class="sub-empty-msg">該当するポケモンがいません</div>`;
@@ -517,6 +630,13 @@ function renderPokemonGrid(filterText) {
     el.addEventListener('click', () => {
       const p = PARTY_POKEMON_BY_SLUG[el.dataset.slug];
 
+      if (pokemonPickerMode === 'saved') {
+        savedPokemonFilter = p.slug;
+        document.getElementById('pokemonOverlay').classList.remove('show');
+        renderSavedPokemonGrid();
+        return;
+      }
+
       draft.pokemonSlug = p.slug;
       draft.moves = draft.moves.map(m => (m && isValidMoveForPokemon(p, m)) ? m : '');
       updateMoveUI();
@@ -528,7 +648,8 @@ function renderPokemonGrid(filterText) {
   });
 }
 
-function openPokemonOverlay() {
+function openPokemonOverlay(mode) {
+  pokemonPickerMode = mode === 'saved' ? 'saved' : 'draft';
   const input = document.getElementById('pokemonSearchInput');
   input.value = '';
   renderPokemonGrid('');
@@ -746,12 +867,197 @@ function renderSavedPartyGrid() {
   });
 }
 
-function openLoadOverlay() {
-  renderSavedPartyGrid();
-  document.getElementById('loadOverlay').classList.add('show');
+function renderSavedPokemonGrid() {
+  const grid = document.getElementById('savedPartyGrid');
+  if (savedPokemonFilter && !savedPokemon.some(sp => sp.entry.pokemonSlug === savedPokemonFilter)) {
+    savedPokemonFilter = null;
+  }
+  const list = savedPokemon.filter(sp =>
+    PARTY_POKEMON_BY_SLUG[sp.entry.pokemonSlug] &&
+    (!savedPokemonFilter || sp.entry.pokemonSlug === savedPokemonFilter)
+  );
+  updateSavedPokemonFilterUI();
+
+  if (list.length === 0) {
+    grid.innerHTML = `<div class="sub-empty-msg">保存済みのポケモンがいません。スロットのポケモンを「保存」ボタンへドラッグすると登録できます</div>`;
+    return;
+  }
+
+  grid.innerHTML = list.map(sp => {
+    const e = sp.entry;
+    const p = PARTY_POKEMON_BY_SLUG[e.pokemonSlug];
+    const item = e.item ? findItemByName(e.item) : null;
+    const itemHtml = item
+      ? `<img class="sp-item-icon" src="${ITEM_SPRITE_URL(item.slug, item.category)}" alt="" loading="lazy" onerror="handleItemSpriteError(this,'${item.slug}','${item.category}')"><span>${escapeHtml(item.name)}</span>`
+      : `<span class="sp-none">－</span>`;
+    const movesHtml = Array.from({ length: 4 }, (_, k) => {
+      const mName = e.moves && e.moves[k];
+      const move = mName ? findMoveByName(mName) : null;
+      const iconHtml = move ? `<img class="sp-move-icon" src="${TYPE_ICON_URL(move.type)}" alt="">` : '';
+      return `<div class="sp-move ${mName ? '' : 'empty'}">${iconHtml}<span>${escapeHtml(mName || '－')}</span></div>`;
+    }).join('');
+    return `
+    <div class="sub-grid-item saved-pokemon-item" data-id="${escapeHtml(sp.id)}">
+      <button class="saved-pokemon-edit" data-edit-id="${escapeHtml(sp.id)}" title="型名を編集"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+      <button class="saved-pokemon-delete" data-delete-id="${escapeHtml(sp.id)}">&times;</button>
+      <div class="sp-head">
+        <div class="sub-grid-sprite"><img src="${BULBA_SPRITE_URL(p.dex, p.slug)}" alt="${escapeHtml(p.name)}" referrerpolicy="no-referrer" loading="lazy"></div>
+        <div class="sp-head-text">
+          <div class="sp-typename ${sp.typeName ? '' : 'empty'}"><span class="sp-typename-text">${escapeHtml(sp.typeName || '型名')}</span></div>
+        </div>
+      </div>
+      <div class="sp-item sp-ability-row"><span>${escapeHtml(e.ability || '－')}</span></div>
+      <div class="sp-item">${itemHtml}</div>
+      <div class="sp-moves">${movesHtml}</div>
+    </div>`;
+  }).join('');
+
+  grid.querySelectorAll('.saved-pokemon-item').forEach(el => {
+    el.addEventListener('click', (ev) => {
+      if (ev.target.closest('[data-delete-id], [data-edit-id], .sp-typename-input')) return;
+      const sp = savedPokemon.find(s => String(s.id) === el.dataset.id);
+      if (sp) placeSavedPokemon(sp);
+    });
+  });
+
+  grid.querySelectorAll('.saved-pokemon-edit').forEach(btn => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      startTypeNameEdit(btn.closest('.saved-pokemon-item'));
+    });
+  });
+
+  grid.querySelectorAll('.saved-pokemon-delete').forEach(btn => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const id = btn.dataset.deleteId;
+      savedPokemon = savedPokemon.filter(s => String(s.id) !== id);
+      saveSavedPokemonToStorage();
+      renderSavedPokemonGrid();
+    });
+  });
 }
 
-document.getElementById('namePickerBtn')?.addEventListener('click', openPokemonOverlay);
+function setTypeNameText(box, name) {
+  box.classList.remove('editing');
+  box.textContent = '';
+  const span = document.createElement('span');
+  span.className = 'sp-typename-text';
+  span.textContent = name || '型名';
+  box.appendChild(span);
+  box.classList.toggle('empty', !name);
+}
+
+function startTypeNameEdit(cardEl) {
+  if (!cardEl) return;
+  const sp = savedPokemon.find(s => String(s.id) === cardEl.dataset.id);
+  const box = cardEl.querySelector('.sp-typename');
+  if (!sp || !box || box.querySelector('input')) return;
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'sp-typename-input';
+  input.maxLength = 30;
+  input.placeholder = '型名';
+  input.spellcheck = false;
+  input.value = sp.typeName || '';
+
+  box.textContent = '';
+  box.classList.remove('empty');
+  box.classList.add('editing');
+  box.appendChild(input);
+
+  let cancelled = false;
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    if (!cancelled) {
+      sp.typeName = input.value.trim();
+      saveSavedPokemonToStorage();
+    }
+    setTypeNameText(box, sp.typeName);
+  };
+
+  input.addEventListener('click', (ev) => ev.stopPropagation());
+  input.addEventListener('keydown', (ev) => {
+    if (ev.isComposing) return;
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      input.blur();
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      cancelled = true;
+      input.blur();
+    }
+  });
+  input.addEventListener('blur', finish);
+
+  input.focus();
+  input.select();
+}
+
+function placeSavedPokemon(sp) {
+  const idx = party.findIndex(s => !s);
+  if (idx === -1) return;
+  party[idx] = JSON.parse(JSON.stringify(sp.entry));
+  renderGrid();
+  saveAllPresetsToStorage();
+  document.getElementById('loadOverlay').classList.remove('show');
+}
+
+function updateSavedPokemonFilterUI() {
+  const btn = document.getElementById('savedPokemonFilterBtn');
+  const clearBtn = document.getElementById('savedPokemonFilterClearBtn');
+  if (!btn || !clearBtn) return;
+  const isPokemonTab = loadTab === 'pokemon';
+  const p = savedPokemonFilter ? PARTY_POKEMON_BY_SLUG[savedPokemonFilter] : null;
+  btn.hidden = !isPokemonTab;
+  clearBtn.hidden = !isPokemonTab || !p;
+  btn.textContent = p ? `ポケモン：${p.name}` : 'ポケモンで絞り込み';
+}
+
+function setLoadTab(tab) {
+  loadTab = tab;
+  saveLoadTabToStorage(tab);
+  document.querySelectorAll('.load-tab').forEach(b => {
+    b.classList.toggle('active', b.dataset.loadTab === tab);
+  });
+  document.getElementById('savedPartyGrid').classList.toggle('saved-pokemon-grid', tab === 'pokemon');
+  if (tab === 'pokemon') {
+    savedPokemonFilter = null;
+    renderSavedPokemonGrid();
+    if (savedPokemon.some(sp => PARTY_POKEMON_BY_SLUG[sp.entry.pokemonSlug])) {
+      openPokemonOverlay('saved');
+    }
+  } else {
+    renderSavedPartyGrid();
+    updateSavedPokemonFilterUI();
+  }
+}
+
+function openLoadOverlay() {
+  document.getElementById('loadOverlay').classList.add('show');
+  setLoadTab(loadLoadTabFromStorage());
+}
+
+document.querySelectorAll('.load-tab').forEach(b => {
+  b.addEventListener('click', () => {
+    if (b.dataset.loadTab === loadTab) return;
+    setLoadTab(b.dataset.loadTab);
+  });
+});
+
+document.getElementById('savedPokemonFilterBtn')?.addEventListener('click', () => {
+  openPokemonOverlay('saved');
+});
+document.getElementById('savedPokemonFilterClearBtn')?.addEventListener('click', () => {
+  savedPokemonFilter = null;
+  renderSavedPokemonGrid();
+});
+
+document.getElementById('namePickerBtn')?.addEventListener('click', () => openPokemonOverlay('draft'));
 document.getElementById('itemPickerBtn')?.addEventListener('click', openItemOverlay);
 document.querySelectorAll('.move-picker-btn').forEach(btn => {
   btn.addEventListener('click', () => openMoveOverlay(+btn.dataset.moveIdx));
@@ -770,6 +1076,14 @@ document.addEventListener('click', (e) => {
 
 
 document.getElementById('savedPartyClearBtn')?.addEventListener('click', () => {
+  if (loadTab === 'pokemon') {
+    if (savedPokemon.length === 0) return;
+    if (!window.confirm('保存済みのポケモンを全て削除します。よろしいですか？')) return;
+    savedPokemon = [];
+    saveSavedPokemonToStorage();
+    renderSavedPokemonGrid();
+    return;
+  }
   if (savedParties.length === 0) return;
   if (!window.confirm('保存済みのパーティを全て削除します。よろしいですか？')) return;
   savedParties = [];
@@ -819,6 +1133,42 @@ document.getElementById('saveBtn')?.addEventListener('click', () => {
   });
   saveSavedPartiesToStorage();
 });
+(() => {
+  const btn = document.getElementById('saveBtn');
+  if (!btn) return;
+  let flashTimer = null;
+  btn.addEventListener('dragover', (e) => {
+    if (dragFromIndex === null) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  });
+  btn.addEventListener('dragenter', (e) => {
+    if (dragFromIndex === null) return;
+    e.preventDefault();
+    clearDropHighlights();
+    btn.classList.add('side-btn-drop-target');
+  });
+  btn.addEventListener('dragleave', (e) => {
+    if (btn.contains(e.relatedTarget)) return;
+    btn.classList.remove('side-btn-drop-target');
+  });
+  btn.addEventListener('drop', (e) => {
+    if (dragFromIndex === null) return;
+    e.preventDefault();
+    btn.classList.remove('side-btn-drop-target');
+    const entry = party[dragFromIndex];
+    if (!entry) return;
+    savedPokemon.push({
+      id: Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+      entry: JSON.parse(JSON.stringify(entry)),
+    });
+    saveSavedPokemonToStorage();
+    btn.textContent = '登録しました';
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => { btn.textContent = '保存'; }, 1000);
+  });
+})();
+
 document.getElementById('loadBtn')?.addEventListener('click', () => {
   openLoadOverlay();
 });

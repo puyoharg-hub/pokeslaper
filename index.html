@@ -154,6 +154,12 @@
   <div class="sub-overlay" id="loadOverlay">
     <div class="sub-panel">
       <div class="sub-panel-header">
+        <div class="load-tabs">
+          <button class="load-tab active" data-load-tab="party">パーティ</button>
+          <button class="load-tab" data-load-tab="pokemon">ポケモン</button>
+        </div>
+        <button class="sub-panel-clear load-filter-btn" id="savedPokemonFilterBtn" hidden>ポケモンで絞り込み</button>
+        <button class="sub-panel-clear load-filter-btn" id="savedPokemonFilterClearBtn" hidden>絞り込み解除</button>
         <button class="sub-panel-clear" id="savedPartyClearBtn">クリア</button>
       </div>
       <div class="sub-grid" id="savedPartyGrid"></div>
