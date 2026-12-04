@@ -211,7 +211,7 @@ function renderFilledCard(entry, i) {
   const el = document.createElement('div');
   el.className = 'slot-filled';
   const p = PARTY_POKEMON_BY_SLUG[entry.pokemonSlug];
-  if (!p) return el; // データ不整合ガード
+  if (!p) return el;
 
   el.draggable = true;
   el.addEventListener('dragstart', (e) => startSlotDrag(e, i));
@@ -344,7 +344,6 @@ function updateAbilityUI() {
   input.disabled = false;
   combo.classList.remove('disabled');
 
-  // 今のポケモンで無効な特性(別のポケモンのものが残っている等)なら先頭にリセット
   if (!isValidAbilityForPokemon(p, draft.ability)) {
     draft.ability = p.abilities[0]?.name || '';
   }
@@ -660,62 +659,7 @@ function openPokemonOverlay(mode) {
 function renderItemGrid(filterText) {
   const grid = document.getElementById('itemGrid');
   const matcher = buildSearchMatcher(filterText);
-  const HIDDEN_ITEM_CATEGORIES = ['plate', 'z-crystal'];
-  const VISIBLE_BERRY_NAMES = ['カゴのみ', 'ラムのみ', 'オボンのみ', '半減きのみ'];
-  const HIDDEN_ITEM_NAMES = [
-    'こんごうだま',
-    'あいいろのたま',
-    'ブレイズカセット',
-    'フリーズカセット',
-    'あかいいと',
-    'アクアカセット',
-    'かるいし',
-    'はっきんだま',
-    'ラッキーパンチ',
-    'しらたま',
-    'メタルパウダー',
-    'べにいろのたま',
-    'さびたたて',
-    'さびたつるぎ',
-    'イナズマカセット',
-    'こころのしずく',
-    'ふといほね',
-    'こだわりハチマキ',
-    'こだわりメガネ',
-    'くろいヘドロ',
-    'あつぞこブーツ',
-    'かえんだま',
-    'からぶりほけん',
-    'かわらずのいし',
-    'きゅうこん',
-    'きよめのおふだ',
-    'くっつきバリ',
-    'こうこうのしっぽ',
-    'しんかのきせき',
-    'じゃくてんほけん',
-    'じゅうでんち',
-    'スピードパウダー',
-    'だっしゅつパック',
-    'とつげきチョッキ',
-    'どくどくだま',
-    'ねばりのかぎづめ',
-    'ねらいのまと',
-    'のどスプレー',
-    'ばんのうがさ',
-    'ひかりごけ',
-    'びびりだま',
-    'パワフルハーブ',
-    'ぼうごパッド',
-    'ぼうじんゴーグル',
-    'ゆきだま',
-    'ルームサービス'
-  ];
-  const visibleItems = ITEM_LIST.filter(it =>
-    !HIDDEN_ITEM_CATEGORIES.includes(it.category) &&
-    !HIDDEN_ITEM_NAMES.includes(it.name) &&
-    (it.category !== 'berry' || VISIBLE_BERRY_NAMES.includes(it.name))
-  );
-  const list = matcher ? visibleItems.filter(it => matcher(it.name)) : visibleItems;
+  const list = matcher ? ITEM_LIST_ACTIVE.filter(it => matcher(it.name)) : ITEM_LIST_ACTIVE;
 
   if (list.length === 0) {
     grid.innerHTML = `<div class="sub-empty-msg">該当する道具がありません</div>`;
@@ -1112,7 +1056,6 @@ document.getElementById('editModal')?.addEventListener('click', (e) => {
   if (e.target.id === 'editModal') saveAndClose();
 });
 
-// ===== サイドパネル：プリセット/保存/呼び出し/クリア/設定/モード切替 =====
 function updatePresetBtnLabel() {
   const btn = document.getElementById('presetSwitchBtn');
   if (btn) btn.textContent = `プリセット ${currentPreset + 1}`;
@@ -1179,7 +1122,6 @@ document.getElementById('clearBtn')?.addEventListener('click', () => {
   saveAllPresetsToStorage();
 });
 document.getElementById('settingsBtn')?.addEventListener('click', () => {
-  // TODO: 設定モーダルを開く（内容未定）
 });
 
 updatePresetBtnLabel();

@@ -8,10 +8,8 @@ const BULBA_NAME_OVERRIDES = {
   'aegislash': 'Aegislash-Shield',
   'morpeko': 'Morpeko-Full',
   'pyroar': 'Pyroar-Male',
-  // メガニャオニクスは性別違いも無印画像で統一
   'meowstic-mega-male': 'Meowstic-Mega',
   'meowstic-mega-female': 'Meowstic-Mega',
-  // パンプジンはサイズ違いも無印画像で統一
   'gourgeist-small': 'Gourgeist',
   'gourgeist-large': 'Gourgeist',
   'gourgeist-super': 'Gourgeist',
@@ -24,26 +22,22 @@ function formatBulbaSpriteName(slug) {
   const parts = slug.split('-');
   const cap = w => (w.length <= 1 ? w : w.charAt(0).toUpperCase() + w.slice(1));
 
-  // 性別違い: 末尾が female/male
   const last = parts[parts.length - 1];
   if (parts.length >= 2 && (last === 'female' || last === 'male')) {
     const base = parts.slice(0, -1).map(cap).join('-');
     return `${base}-${cap(last)}`;
   }
 
-  // Mr./Mrs. 系(ピリオド+スペース)
   if (parts[0] === 'mr' || parts[0] === 'mrs') {
     const title = parts[0] === 'mr' ? 'Mr.' : 'Mrs.';
     const rest = parts.slice(2).map(cap);
     return [`${title} ${cap(parts[1])}`, ...rest].join('-');
   }
 
-  // メガX/Y/Z(既存ロジックを流用)
   if (parts.length >= 3 && parts[1] === 'mega' && ['x', 'y', 'z'].includes(parts[2])) {
     return [cap(parts[0]), `Mega_${parts[2].toUpperCase()}`, ...parts.slice(3).map(cap)].join('-');
   }
 
-  // 地方フォーム+品種名(地方名の後はスペース区切り)
   if (parts.length >= 3 && BULBA_REGIONS.includes(parts[1])) {
     return `${cap(parts[0])}-${cap(parts[1])} ${parts.slice(2).map(cap).join(' ')}`;
   }
@@ -56,8 +50,6 @@ function BULBA_SPRITE_URL(dex, slug) {
   return `https://archives.bulbagarden.net/wiki/Special:FilePath/${dexStr}${formatBulbaSpriteName(slug)}.png`;
 }
 
-// 道具アイコンは PokeAPI/sprites から取得する。
-// Zクリスタルのみ、ファイル名に --held が付く。
 const ITEM_SPRITE_BASE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items';
 const ITEM_SPRITE_URL = (slug, category) =>
   `${ITEM_SPRITE_BASE}/${slug}${category === 'z-crystal' ? '--held' : ''}.png`;
@@ -67,13 +59,11 @@ const ITEM_SPRITE_PLACEHOLDER =
   "%3Crect width='32' height='32' rx='6' fill='%23262f45'/%3E" +
   "%3Ctext x='16' y='22' font-size='18' font-family='sans-serif' fill='%2364748b' text-anchor='middle'%3E%3F%3C/text%3E%3C/svg%3E";
 
-// 画像取得に失敗したらプレースホルダーに差し替える（フォールバック先が無くなったので1段のみ）
 function handleItemSpriteError(imgEl) {
   imgEl.onerror = null;
   imgEl.src = ITEM_SPRITE_PLACEHOLDER;
 }
 
-// ===== タイプの表示色 =====
 const TYPE_COLORS = {
   "ノーマル":"#a1a1a1","ほのお":"#d33a30","みず":"#4d78be","でんき":"#f1c43f","くさ":"#5d9d3a",
   "こおり":"#79cced","かくとう":"#f08832","どく":"#6d4c97","じめん":"#89532a","ひこう":"#8eb8e6",
@@ -81,7 +71,6 @@ const TYPE_COLORS = {
   "あく":"#4d3f3f","はがね":"#76a2ba","フェアリー":"#b880b8"
 };
 
-// ===== タイプの表示アイコン(SVGファイル名) =====
 const TYPE_ICON_FILE = {
   "ノーマル":"normal","ほのお":"fire","みず":"water","でんき":"electric","くさ":"grass",
   "こおり":"ice","かくとう":"fighting","どく":"poison","じめん":"ground","ひこう":"flying",
@@ -92,10 +81,8 @@ function TYPE_ICON_URL(type) {
   return `assets/icons/${TYPE_ICON_FILE[type] || 'normal'}.svg`;
 }
 
-// ===== 技・特性の slug -> 表示名 索引 =====
 const ABILITY_NAME_BY_SLUG = Object.fromEntries(ABILITY_LIST.map(a => [a.slug, a.name]));
 const MOVE_BY_SLUG = Object.fromEntries(MOVE_LIST.map(m => [m.slug, m]));
-// ===== POKEMON_MOVES_ABILITIES(name/types/種族値/特性/技を統合済み)から直接生成 =====
 const PARTY_POKEMON_DB = POKEMON_MOVES_ABILITIES.map(c => ({
   slug: c.slug,
   name: c.name,
